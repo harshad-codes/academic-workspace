@@ -15,6 +15,7 @@ import type {
   Subject,
   SubjectDraft,
   SubjectUnit,
+  UnitDraft,
   WorkspaceSettings,
   WorkspaceState,
 } from "./types";
@@ -55,6 +56,9 @@ interface WorkspaceContextValue {
   addSubject: (draft: SubjectDraft) => Subject;
   updateSubject: (id: string, draft: SubjectDraft) => void;
   deleteSubject: (id: string) => void;
+  addUnit: (subjectId: string, draft: UnitDraft) => void;
+  updateUnit: (subjectId: string, unitId: string, draft: UnitDraft) => void;
+  deleteUnit: (subjectId: string, unitId: string) => void;
   openSubject: (id: string) => void;
   updateSettings: (patch: Partial<WorkspaceSettings>) => void;
   resetDemoData: () => void;
@@ -161,14 +165,37 @@ function persistWorkspace(state: WorkspaceState): void {
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
+/**
+ * Units keep the id they were loaded with so that editing a subject never
+ * breaks the identity of the units it already holds.
+ */
 function buildUnits(units: SubjectDraft["units"]): SubjectUnit[] {
   return units
+    .filter((unit) => unit.title.trim().length > 0)
     .map((unit) => ({
-      id: createId("unit"),
+      id: unit.id ?? createId("unit"),
       title: unit.title.trim(),
       description: unit.description?.trim() || undefined,
-    }))
-    .filter((unit) => unit.title.length > 0);
+    }));
+}
+
+/** A copy of the subject with new units and a fresh updated timestamp. */
+function withUnits(subject: Subject, units: SubjectUnit[]): Subject {
+  return { ...subject, units, updatedAt: new Date().toISOString() };
+}
+
+function unitEvent(
+  message: string,
+  subjectId: string,
+  at: string,
+): ActivityEvent {
+  return {
+    id: createId("act"),
+    kind: "subject-updated",
+    message,
+    subjectId,
+    at,
+  };
 }
 
 function subjectFromDraft(draft: SubjectDraft, existing?: Subject): Subject {
@@ -293,6 +320,83 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const addUnit = useCallback((subjectId: string, draft: UnitDraft) => {
+    const subject = stateRef.current.subjects.find(
+      (item) => item.id === subjectId,
+    );
+    const title = draft.title.trim();
+    if (!subject || !title) return;
+
+    const unit: SubjectUnit = {
+      id: createId("unit"),
+      title,
+      description: draft.description?.trim() || undefined,
+    };
+    const at = new Date().toISOString();
+    dispatch({
+      type: "subject/update",
+      subject: withUnits(subject, [...subject.units, unit]),
+      event: unitEvent(
+        `Added unit “${unit.title}” to ${subject.name}`,
+        subjectId,
+        at,
+      ),
+    });
+  }, []);
+
+  const updateUnit = useCallback(
+    (subjectId: string, unitId: string, draft: UnitDraft) => {
+      const subject = stateRef.current.subjects.find(
+        (item) => item.id === subjectId,
+      );
+      const existingUnit = subject?.units.find((unit) => unit.id === unitId);
+      const title = draft.title.trim();
+      if (!subject || !existingUnit || !title) return;
+
+      const unit: SubjectUnit = {
+        ...existingUnit,
+        title,
+        description: draft.description?.trim() || undefined,
+      };
+      const at = new Date().toISOString();
+      dispatch({
+        type: "subject/update",
+        subject: withUnits(
+          subject,
+          subject.units.map((item) => (item.id === unitId ? unit : item)),
+        ),
+        event: unitEvent(
+          `Updated unit “${unit.title}” in ${subject.name}`,
+          subjectId,
+          at,
+        ),
+      });
+    },
+    [],
+  );
+
+  const deleteUnit = useCallback((subjectId: string, unitId: string) => {
+    const subject = stateRef.current.subjects.find(
+      (item) => item.id === subjectId,
+    );
+    const unit = subject?.units.find((item) => item.id === unitId);
+    if (!subject || !unit) return;
+
+    const at = new Date().toISOString();
+    dispatch({
+      type: "subject/update",
+      subject: withUnits(
+        subject,
+        subject.units.filter((item) => item.id !== unitId),
+      ),
+      event: unitEvent(
+        `Removed unit “${unit.title}” from ${subject.name}`,
+        subjectId,
+        at,
+      ),
+    });
+  }, []);
+
   const openSubject = useCallback((id: string) => {
     const { subjects, activity } = stateRef.current;
     const subject = subjects.find((item) => item.id === id);
@@ -379,6 +483,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       addSubject,
       updateSubject,
       deleteSubject,
+      addUnit,
+      updateUnit,
+      deleteUnit,
       openSubject,
       updateSettings,
       resetDemoData,
@@ -391,6 +498,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     addSubject,
     updateSubject,
     deleteSubject,
+    addUnit,
+    updateUnit,
+    deleteUnit,
     openSubject,
     updateSettings,
     resetDemoData,

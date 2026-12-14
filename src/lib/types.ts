@@ -84,6 +84,14 @@ export interface WorkspaceState {
   settings: WorkspaceSettings;
 }
 
+/** Input accepted for a unit, from the subject form or the unit dialog. */
+export interface UnitDraft {
+  /** Existing unit id when editing; omitted for a new unit. */
+  id?: string;
+  title: string;
+  description?: string;
+}
+
 /** Input accepted by the subject form. */
 export interface SubjectDraft {
   name: string;
@@ -91,5 +99,5 @@ export interface SubjectDraft {
   semester: string;
   description: string;
   color: SubjectColor;
-  units: Array<Pick<SubjectUnit, "title" | "description">>;
+  units: UnitDraft[];
 }

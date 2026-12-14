@@ -44,7 +44,9 @@ export function Field({
       </label>
       {children}
       {error ? (
-        <p className="text-[12px] font-medium text-rose-600">{error}</p>
+        <p role="alert" className="text-[12px] font-medium text-rose-600">
+          {error}
+        </p>
       ) : hint ? (
         <p className="text-[12px] text-ink-faint">{hint}</p>
       ) : null}

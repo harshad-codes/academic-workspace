@@ -10,7 +10,8 @@ import { cn } from "../../lib/utils";
 
 const SEMESTERS = Array.from({ length: 8 }, (_, index) => `Semester ${index + 1}`);
 
-interface UnitDraft {
+interface UnitDraftState {
+  id?: string;
   title: string;
   description: string;
 }
@@ -22,7 +23,13 @@ interface SubjectFormModalProps {
   onSubmit: (draft: SubjectDraft) => void;
 }
 
-const newUnit = (): UnitDraft => ({ title: "", description: "" });
+const newUnit = (): UnitDraftState => ({ title: "", description: "" });
+
+interface FormErrors {
+  name?: string;
+  code?: string;
+  units?: string;
+}
 
 export function SubjectFormModal({
   open,
@@ -30,7 +37,7 @@ export function SubjectFormModal({
   onClose,
   onSubmit,
 }: SubjectFormModalProps) {
-  const { settings } = useWorkspace();
+  const { settings, subjects } = useWorkspace();
   // A new subject defaults to the semester the student is currently in.
   const defaultSemester = SEMESTERS.includes(settings.semester)
     ? settings.semester
@@ -41,8 +48,8 @@ export function SubjectFormModal({
   const [semester, setSemester] = useState(defaultSemester);
   const [description, setDescription] = useState("");
   const [color, setColor] = useState<SubjectColor>("indigo");
-  const [units, setUnits] = useState<UnitDraft[]>([newUnit()]);
-  const [errors, setErrors] = useState<{ name?: string; code?: string }>({});
+  const [units, setUnits] = useState<UnitDraftState[]>([newUnit()]);
+  const [errors, setErrors] = useState<FormErrors>({});
 
   // Reset the form each time the dialog opens (or the edited subject changes).
   useEffect(() => {
@@ -55,6 +62,7 @@ export function SubjectFormModal({
     setUnits(
       subject && subject.units.length > 0
         ? subject.units.map((unit) => ({
+            id: unit.id,
             title: unit.title,
             description: unit.description ?? "",
           }))
@@ -68,7 +76,7 @@ export function SubjectFormModal({
       ? [subject.semester, ...SEMESTERS]
       : SEMESTERS;
 
-  const updateUnit = (index: number, patch: Partial<UnitDraft>) => {
+  const updateUnit = (index: number, patch: Partial<UnitDraftState>) => {
     setUnits((current) =>
       current.map((unit, position) =>
         position === index ? { ...unit, ...patch } : unit,
@@ -78,9 +86,34 @@ export function SubjectFormModal({
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const nextErrors: typeof errors = {};
+    const nextErrors: FormErrors = {};
     if (!name.trim()) nextErrors.name = "A subject name is required.";
-    if (!code.trim()) nextErrors.code = "A subject code is required.";
+    if (!code.trim()) {
+      nextErrors.code = "A subject code is required.";
+    } else {
+      const normalisedCode = code.trim().toUpperCase();
+      const duplicate = subjects.some(
+        (item) =>
+          item.id !== subject?.id &&
+          item.semester === semester &&
+          item.code.trim().toUpperCase() === normalisedCode,
+      );
+      if (duplicate) {
+        nextErrors.code = `Another ${semester} subject already uses ${normalisedCode}.`;
+      }
+    }
+
+    const untitledRows = units
+      .map((unit, index) =>
+        !unit.title.trim() && unit.description.trim() ? index + 1 : 0,
+      )
+      .filter(Boolean);
+    if (untitledRows.length > 0) {
+      nextErrors.units = `Unit ${untitledRows.join(", unit ")} ${
+        untitledRows.length === 1 ? "needs" : "need"
+      } a title, or remove its scope note.`;
+    }
+
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       return;
@@ -95,6 +128,7 @@ export function SubjectFormModal({
       units: units
         .filter((unit) => unit.title.trim().length > 0)
         .map((unit) => ({
+          id: unit.id,
           title: unit.title,
           description: unit.description.trim() || undefined,
         })),
@@ -123,25 +157,38 @@ export function SubjectFormModal({
         </>
       }
     >
-      <form id="subject-form" onSubmit={handleSubmit} className="space-y-4">
+      <form
+        id="subject-form"
+        onSubmit={handleSubmit}
+        noValidate
+        className="space-y-4"
+      >
         <div className="grid gap-4 sm:grid-cols-[1fr_160px]">
           <TextField
             label="Subject name"
             required
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              setName(event.target.value);
+              if (errors.name) setErrors((current) => ({ ...current, name: undefined }));
+            }}
             placeholder="e.g. Operating Systems"
             error={errors.name}
             autoComplete="off"
+            maxLength={120}
           />
           <TextField
             label="Subject code"
             required
             value={code}
-            onChange={(event) => setCode(event.target.value)}
+            onChange={(event) => {
+              setCode(event.target.value);
+              if (errors.code) setErrors((current) => ({ ...current, code: undefined }));
+            }}
             placeholder="CS-302"
             error={errors.code}
             autoComplete="off"
+            maxLength={20}
             hint={errors.code ? undefined : "As used on your timetable"}
           />
         </div>
@@ -209,7 +256,7 @@ export function SubjectFormModal({
           <div className="mt-3 space-y-2">
             {units.map((unit, index) => (
               <div
-                key={index}
+                key={unit.id ?? `new-${index}`}
                 className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white p-2.5 sm:flex-row sm:items-start"
               >
                 <span className="mt-2 hidden h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-[11px] font-semibold text-ink-subtle sm:flex">
@@ -223,6 +270,7 @@ export function SubjectFormModal({
                     }
                     placeholder={`Unit ${index + 1} title`}
                     aria-label={`Unit ${index + 1} title`}
+                    maxLength={120}
                     className="h-9 w-full rounded-md border border-slate-200 px-2.5 text-[13px] text-ink placeholder:text-ink-faint focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                   />
                   <input
@@ -232,6 +280,7 @@ export function SubjectFormModal({
                     }
                     placeholder="Optional scope note"
                     aria-label={`Unit ${index + 1} description`}
+                    maxLength={280}
                     className="h-8 w-full rounded-md border border-slate-200 px-2.5 text-[12px] text-ink placeholder:text-ink-faint focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                   />
                 </div>
@@ -252,6 +301,12 @@ export function SubjectFormModal({
               </div>
             ))}
           </div>
+
+          {errors.units ? (
+            <p role="alert" className="mt-2 text-[12px] font-medium text-rose-600">
+              {errors.units}
+            </p>
+          ) : null}
         </div>
       </form>
     </Modal>
