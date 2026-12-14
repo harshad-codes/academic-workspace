@@ -22,3 +22,20 @@
 # virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
 hs_err_pid*
 replay_pid*
+
+# Node / Vite build output
+node_modules/
+dist/
+dist-ssr/
+*.local
+.vite/
+
+# Editor and OS noise
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+
+# TypeScript incremental build info
+*.tsbuildinfo
